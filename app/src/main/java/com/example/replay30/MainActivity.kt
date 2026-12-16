@@ -302,12 +302,61 @@ class MainActivity : ComponentActivity() {
             setTextColor(0xFFE0E0E0.toInt())
             gravity = Gravity.CENTER
         })
+        topBar.addView(Button(this).apply {
+            text = newQuality
+            textSize = 12f
+            setOnClickListener {
+                val choices = arrayOf("720p", "1080p")
+                AlertDialog.Builder(this@MainActivity).setTitle("Qualidade do vídeo")
+                    .setSingleChoiceItems(choices, choices.indexOf(newQuality)) { dialog, which ->
+                        val selected = choices[which]
+                        dialog.dismiss()
+                        if (selected != newQuality) {
+                            newQuality = selected
+                            text = newQuality
+                            restartNewCameraCapture()
+                        }
+                    }.setNegativeButton("Cancelar", null).show()
+            }
+        })
         screen.addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         (preview.parent as? ViewGroup)?.removeView(preview)
         preview.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         preview.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> applyPreviewTransform(view.width, view.height) }
         screen.addView(preview)
+
+        val zoomPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(18, 4, 18, 4)
+            setBackgroundColor(0xFF101010.toInt())
+        }
+        val zoomLabel = TextView(this).apply {
+            text = String.format(Locale.US, "%.1fx", newZoom)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            minWidth = 48
+        }
+        val zoomSeek = SeekBar(this).apply {
+            max = 30
+            progress = ((newZoom - 1f) * 10f).toInt().coerceIn(0, max)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) zoomLabel.text = String.format(Locale.US, "%.1fx", 1f + progress / 10f)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    newZoom = 1f + (seekBar?.progress ?: 0) / 10f
+                    restartNewCameraCapture()
+                }
+            })
+        }
+        zoomPanel.addView(TextView(this).apply { text = "ZOOM"; textSize = 11f; setTextColor(0xFFE0E0E0.toInt()) })
+        zoomPanel.addView(zoomSeek, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        zoomPanel.addView(zoomLabel)
+        screen.addView(zoomPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val bottomPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -358,14 +407,11 @@ class MainActivity : ComponentActivity() {
         if (viewWidth <= 0 || viewHeight <= 0) return
         val bufferWidth = captureSize.width.toFloat()
         val bufferHeight = captureSize.height.toFloat()
-        val viewRatio = viewWidth.toFloat() / viewHeight
-        val bufferRatio = bufferWidth / bufferHeight
+        val source = android.graphics.RectF(0f, 0f, bufferWidth, bufferHeight)
+        val destination = android.graphics.RectF(0f, 0f, viewWidth.toFloat(), viewHeight.toFloat())
         val matrix = Matrix()
-        val scale = if (viewRatio > bufferRatio) viewWidth.toFloat() / bufferWidth else viewHeight.toFloat() / bufferHeight
-        val scaledWidth = bufferWidth * scale
-        val scaledHeight = bufferHeight * scale
-        matrix.setScale(scale, scale)
-        matrix.postTranslate((viewWidth - scaledWidth) / 2f, (viewHeight - scaledHeight) / 2f)
+        // FIT_CENTER mostra o quadro inteiro, sem cortar as laterais.
+        matrix.setRectToRect(source, destination, Matrix.ScaleToFit.CENTER)
         preview.setTransform(matrix)
     }
 
@@ -607,6 +653,12 @@ class MainActivity : ComponentActivity() {
     private fun hasRequiredPermissions() = hasCameraPermission() && hasAudioPermission()
 
     @Suppress("DEPRECATION")
+    private fun restartNewCameraCapture() {
+        if (!preview.isAvailable) return
+        if (isRunning) stopCapture()
+        preview.post { startCamera() }
+    }
+
     private fun startCamera() {
         if (isRunning || !preview.isAvailable || !hasRequiredPermissions()) return
         try {
