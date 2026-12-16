@@ -235,61 +235,35 @@ class MainActivity : ComponentActivity() {
 
     private fun showNewConfigurationScreen() {
         val screen = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24); setBackgroundColor(Color.WHITE)
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(28, 28, 28, 28)
+            setBackgroundColor(Color.WHITE)
         }
         screen.addView(TextView(this).apply {
-            text = "Configurar nova versão"; textSize = 25f; gravity = Gravity.CENTER
-            setTextColor(0xFF111111.toInt()); setPadding(0, 0, 0, 20)
+            text = "Configurar replay"
+            textSize = 25f
+            gravity = Gravity.CENTER
+            setTextColor(0xFF111111.toInt())
+            setPadding(0, 0, 0, 24)
         })
-        orientationButton = Button(this).apply {
-            text = "Orientação: $newOrientation"
-            setOnClickListener {
-                AlertDialog.Builder(this@MainActivity).setTitle("Orientação")
-                    .setSingleChoiceItems(arrayOf("Vertical", "Horizontal"), if (newOrientation == "Vertical") 0 else 1) { dialog, which ->
-                        newOrientation = if (which == 0) "Vertical" else "Horizontal"
-                        orientationButton?.text = "Orientação: $newOrientation"; dialog.dismiss()
-                    }.setNegativeButton("Cancelar", null).show()
-            }
-        }
-        qualityButton = Button(this).apply {
-            text = "Qualidade: $newQuality"
-            setOnClickListener {
-                AlertDialog.Builder(this@MainActivity).setTitle("Qualidade de vídeo")
-                    .setSingleChoiceItems(arrayOf("720p", "1080p"), if (newQuality == "720p") 0 else 1) { dialog, which ->
-                        newQuality = if (which == 0) "720p" else "1080p"
-                        qualityButton?.text = "Qualidade: $newQuality"; dialog.dismiss()
-                    }.setNegativeButton("Cancelar", null).show()
-            }
-        }
         durationButton = Button(this).apply {
-            text = "Replay: $newReplaySeconds segundos"
+            text = "Duração: $newReplaySeconds segundos"
             setOnClickListener {
                 val choices = arrayOf("15 segundos", "30 segundos (padrão)", "40 segundos", "60 segundos", "90 segundos")
                 val vals = intArrayOf(15, 30, 40, 60, 90)
                 AlertDialog.Builder(this@MainActivity).setTitle("Duração do replay")
-                    .setItems(choices) { _, which ->
+                    .setSingleChoiceItems(choices, vals.indexOf(newReplaySeconds).coerceAtLeast(0)) { dialog, which ->
                         newReplaySeconds = vals[which]
-                        durationButton?.text = "Replay: $newReplaySeconds segundos"
-                    }.show()
-            }
-        }
-        zoomButton = Button(this).apply {
-            text = "Zoom: %.1fx".format(Locale.US, newZoom)
-            setOnClickListener {
-                val seek = SeekBar(this@MainActivity).apply { max = 30; progress = ((newZoom - 1f) * 10).toInt().coerceIn(0, 30) }
-                val wrap = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 12, 24, 12) }
-                wrap.addView(TextView(this@MainActivity).apply { text = "1.0x até 4.0x"; textSize = 14f })
-                wrap.addView(seek)
-                AlertDialog.Builder(this@MainActivity).setTitle("Zoom da câmera").setView(wrap)
-                    .setPositiveButton("Aplicar") { _, _ ->
-                        newZoom = 1f + seek.progress / 10f
-                        zoomButton?.text = "Zoom: %.1fx".format(Locale.US, newZoom)
+                        durationButton?.text = "Duração: $newReplaySeconds segundos"
+                        dialog.dismiss()
                     }.setNegativeButton("Cancelar", null).show()
             }
         }
-        screen.addView(orientationButton); screen.addView(qualityButton); screen.addView(durationButton); screen.addView(zoomButton)
+        screen.addView(durationButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         screen.addView(Button(this).apply {
-            text = "CONFIRMAR"; textSize = 18f
+            text = "CONFIRMAR"
+            textSize = 18f
             setOnClickListener {
                 replaySeconds = newReplaySeconds
                 replayButton.text = "SALVAR REPLAY — $newReplaySeconds s"
@@ -298,22 +272,77 @@ class MainActivity : ComponentActivity() {
                 if (preview.isAvailable) startCamera() else preview.surfaceTextureListener = textureListener
             }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 24 })
-        screen.addView(Button(this).apply { text = "VOLTAR"; setOnClickListener { showHomeScreen() } })
+        screen.addView(Button(this).apply {
+            text = "VOLTAR"
+            setOnClickListener { showHomeScreen() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8 })
         setContentView(screen)
     }
 
     private fun buildNewPreviewScreen(): LinearLayout {
         val screen = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, 0); setBackgroundColor(Color.BLACK)
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, 0)
+            setBackgroundColor(Color.BLACK)
         }
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(18, 12, 18, 12)
+            setBackgroundColor(0xFF101010.toInt())
+        }
+        topBar.addView(TextView(this).apply {
+            text = "●  REPLAY30"
+            textSize = 15f
+            setTextColor(Color.WHITE)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        topBar.addView(TextView(this).apply {
+            text = "${newReplaySeconds}s  •  VIDEO"
+            textSize = 14f
+            setTextColor(0xFFE0E0E0.toInt())
+            gravity = Gravity.CENTER
+        })
+        screen.addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
         (preview.parent as? ViewGroup)?.removeView(preview)
         preview.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         preview.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> applyPreviewTransform(view.width, view.height) }
         screen.addView(preview)
-        screen.addView(Button(this).apply {
-            text = "GRAVAR REPLAY — $newReplaySeconds s"; textSize = 18f
+
+        val bottomPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(16, 12, 16, 18)
+            setBackgroundColor(0xFF101010.toInt())
+        }
+        bottomPanel.addView(TextView(this).apply {
+            text = "VÍDEO     •     REPLAY $newReplaySeconds s"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFE0E0E0.toInt())
+            setPadding(0, 0, 0, 12)
+        })
+        val saveButton = Button(this).apply {
+            text = "●"
+            textSize = 30f
+            setTextColor(0xFFFF5252.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.WHITE)
+                setStroke(5, 0xFFFF5252.toInt())
+            }
+            contentDescription = "Salvar os últimos $newReplaySeconds segundos de vídeo"
             setOnClickListener { saveReplay(newReplaySeconds) }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        bottomPanel.addView(saveButton, LinearLayout.LayoutParams(76, 76))
+        bottomPanel.addView(TextView(this).apply {
+            text = "SALVAR REPLAY"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(0, 8, 0, 0)
+        })
+        screen.addView(bottomPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         newPreviewScreen = screen
         return screen
     }
