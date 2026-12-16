@@ -46,6 +46,10 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.Spinner
+import android.widget.ArrayAdapter
+import android.widget.SeekBar
+import android.app.AlertDialog
 import android.view.TextureView
 import android.util.Size
 import java.nio.ByteBuffer
@@ -97,6 +101,16 @@ class MainActivity : ComponentActivity() {
     @Volatile private var isRunning = false
     @Volatile private var replayBusy = false
     private var replaySeconds = 30
+    private var newReplaySeconds = 30
+    private var newOrientation = "Vertical"
+    private var newQuality = "1080p"
+    private var newZoom = 1.0f
+    private var homeScreen: LinearLayout? = null
+    private var newPreviewScreen: LinearLayout? = null
+    private var qualityButton: Button? = null
+    private var orientationButton: Button? = null
+    private var durationButton: Button? = null
+    private var zoomButton: Button? = null
     private var cameraDevice: CameraDevice? = null
     private var cameraSession: CameraCaptureSession? = null
     private var cameraThread: HandlerThread? = null
@@ -144,6 +158,7 @@ class MainActivity : ComponentActivity() {
         gestureEnabled = getSharedPreferences("replay30_settings", MODE_PRIVATE).getBoolean("peace_gesture_enabled", false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         buildUi()
+        showHomeScreen()
         updateGestureButton()
         remoteServer = ReplayHttpServer(this) { seconds -> runOnUiThread { saveReplay(seconds) } }.also { it.start() }
         if (hasRequiredPermissions()) {
@@ -167,7 +182,7 @@ class MainActivity : ComponentActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         replayButton = Button(this).apply {
-            text = "SALVAR REPLAY — 30 s"; textSize = 17f; isEnabled = false; setOnClickListener { saveReplay(30) }
+            text = "SALVAR REPLAY — 30 s"; textSize = 17f; isEnabled = false; setOnClickListener { saveReplay(newReplaySeconds) }
         }
         toggleButton = Button(this).apply {
             text = "Parar captura"; setOnClickListener { if (isRunning) stopCapture() else startCamera() }
@@ -190,11 +205,139 @@ class MainActivity : ComponentActivity() {
         setContentView(mainRoot)
     }
 
+    private fun showHomeScreen() {
+        val home = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(28, 28, 28, 28)
+            setBackgroundColor(Color.WHITE)
+        }
+        home.addView(TextView(this).apply {
+            text = "Replay30"; textSize = 30f; gravity = Gravity.CENTER
+            setTextColor(0xFF111111.toInt()); setPadding(0, 0, 0, 28)
+        })
+        home.addView(Button(this).apply {
+            text = "VERSÃO ANTIGA"; textSize = 18f
+            setOnClickListener {
+                (preview.parent as? ViewGroup)?.removeView(preview)
+                mainRoot.addView(preview, 1)
+                setContentView(mainRoot)
+                if (preview.isAvailable && !isRunning) startCamera()
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        home.addView(Button(this).apply {
+            text = "NOVA VERSÃO"; textSize = 18f
+            setOnClickListener { showNewConfigurationScreen() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 16 })
+        homeScreen = home
+        setContentView(home)
+    }
+
+    private fun showNewConfigurationScreen() {
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24); setBackgroundColor(Color.WHITE)
+        }
+        screen.addView(TextView(this).apply {
+            text = "Configurar nova versão"; textSize = 25f; gravity = Gravity.CENTER
+            setTextColor(0xFF111111.toInt()); setPadding(0, 0, 0, 20)
+        })
+        orientationButton = Button(this).apply {
+            text = "Orientação: $newOrientation"
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity).setTitle("Orientação")
+                    .setSingleChoiceItems(arrayOf("Vertical", "Horizontal"), if (newOrientation == "Vertical") 0 else 1) { dialog, which ->
+                        newOrientation = if (which == 0) "Vertical" else "Horizontal"
+                        orientationButton?.text = "Orientação: $newOrientation"; dialog.dismiss()
+                    }.setNegativeButton("Cancelar", null).show()
+            }
+        }
+        qualityButton = Button(this).apply {
+            text = "Qualidade: $newQuality"
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity).setTitle("Qualidade de vídeo")
+                    .setSingleChoiceItems(arrayOf("720p", "1080p"), if (newQuality == "720p") 0 else 1) { dialog, which ->
+                        newQuality = if (which == 0) "720p" else "1080p"
+                        qualityButton?.text = "Qualidade: $newQuality"; dialog.dismiss()
+                    }.setNegativeButton("Cancelar", null).show()
+            }
+        }
+        durationButton = Button(this).apply {
+            text = "Replay: $newReplaySeconds segundos"
+            setOnClickListener {
+                val choices = arrayOf("15 segundos", "30 segundos (padrão)", "40 segundos", "60 segundos", "90 segundos")
+                val vals = intArrayOf(15, 30, 40, 60, 90)
+                AlertDialog.Builder(this@MainActivity).setTitle("Duração do replay")
+                    .setItems(choices) { _, which ->
+                        newReplaySeconds = vals[which]
+                        durationButton?.text = "Replay: $newReplaySeconds segundos"
+                    }.show()
+            }
+        }
+        zoomButton = Button(this).apply {
+            text = "Zoom: %.1fx".format(Locale.US, newZoom)
+            setOnClickListener {
+                val seek = SeekBar(this@MainActivity).apply { max = 30; progress = ((newZoom - 1f) * 10).toInt().coerceIn(0, 30) }
+                val wrap = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 12, 24, 12) }
+                wrap.addView(TextView(this@MainActivity).apply { text = "1.0x até 4.0x"; textSize = 14f })
+                wrap.addView(seek)
+                AlertDialog.Builder(this@MainActivity).setTitle("Zoom da câmera").setView(wrap)
+                    .setPositiveButton("Aplicar") { _, _ ->
+                        newZoom = 1f + seek.progress / 10f
+                        zoomButton?.text = "Zoom: %.1fx".format(Locale.US, newZoom)
+                    }.setNegativeButton("Cancelar", null).show()
+            }
+        }
+        screen.addView(orientationButton); screen.addView(qualityButton); screen.addView(durationButton); screen.addView(zoomButton)
+        screen.addView(Button(this).apply {
+            text = "CONFIRMAR"; textSize = 18f
+            setOnClickListener {
+                replaySeconds = newReplaySeconds
+                replayButton.text = "SALVAR REPLAY — $newReplaySeconds s"
+                if (isRunning) stopCapture()
+                setContentView(buildNewPreviewScreen())
+                if (preview.isAvailable) startCamera() else preview.surfaceTextureListener = textureListener
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 24 })
+        screen.addView(Button(this).apply { text = "VOLTAR"; setOnClickListener { showHomeScreen() } })
+        setContentView(screen)
+    }
+
+    private fun buildNewPreviewScreen(): LinearLayout {
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, 0); setBackgroundColor(Color.BLACK)
+        }
+        (preview.parent as? ViewGroup)?.removeView(preview)
+        preview.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        preview.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> applyPreviewTransform(view.width, view.height) }
+        screen.addView(preview)
+        screen.addView(Button(this).apply {
+            text = "GRAVAR REPLAY — $newReplaySeconds s"; textSize = 18f
+            setOnClickListener { saveReplay(newReplaySeconds) }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        newPreviewScreen = screen
+        return screen
+    }
+
     private val textureListener = object : TextureView.SurfaceTextureListener {
         override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) { if (hasRequiredPermissions()) startCamera() }
-        override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
+        override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) { applyPreviewTransform(width, height) }
         override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = true
         override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+    }
+
+    private fun applyPreviewTransform(viewWidth: Int, viewHeight: Int) {
+        if (viewWidth <= 0 || viewHeight <= 0) return
+        val bufferWidth = captureSize.width.toFloat()
+        val bufferHeight = captureSize.height.toFloat()
+        val viewRatio = viewWidth.toFloat() / viewHeight
+        val bufferRatio = bufferWidth / bufferHeight
+        val matrix = Matrix()
+        val scale = if (viewRatio > bufferRatio) viewWidth.toFloat() / bufferWidth else viewHeight.toFloat() / bufferHeight
+        val scaledWidth = bufferWidth * scale
+        val scaledHeight = bufferHeight * scale
+        matrix.setScale(scale, scale)
+        matrix.postTranslate((viewWidth - scaledWidth) / 2f, (viewHeight - scaledHeight) / 2f)
+        preview.setTransform(matrix)
     }
 
     private fun showQrScreen() {
@@ -446,9 +589,12 @@ class MainActivity : ComponentActivity() {
             val chars = manager.getCameraCharacteristics(cameraId)
             val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             val sizes = map?.getOutputSizes(SurfaceTexture::class.java)?.toList().orEmpty()
-            captureSize = sizes.filter { it.width >= 1280 && it.height >= 720 }.minByOrNull { kotlin.math.abs((it.width.toDouble()/it.height) - (16.0/9.0)) * 10000 + kotlin.math.abs(it.width*it.height - 1920*1080) } ?: Size(1920,1080)
+            val targetPixels = if (newQuality == "720p") 1280 * 720 else 1920 * 1080
+            captureSize = sizes.filter { it.width >= 640 && it.height >= 480 }.minByOrNull {
+                kotlin.math.abs((it.width.toDouble()/it.height) - (16.0/9.0)) * 10000 + kotlin.math.abs(it.width*it.height - targetPixels)
+            } ?: Size(1920,1080)
             val sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
-            rotationHint = if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) sensorOrientation else 0
+            rotationHint = if (newOrientation == "Vertical") sensorOrientation else 0
             setupEncoder()
             val texture = preview.surfaceTexture ?: throw IllegalStateException("Preview indisponível")
             texture.setDefaultBufferSize(captureSize.width, captureSize.height)
@@ -467,6 +613,14 @@ class MainActivity : ComponentActivity() {
                                         set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                                         set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
                                         set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, android.util.Range(30,30))
+                                        val activeArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+                                        if (activeArray != null && newZoom > 1.0f) {
+                                            val cropW = (activeArray.width() / newZoom).toInt()
+                                            val cropH = (activeArray.height() / newZoom).toInt()
+                                            val left = activeArray.left + (activeArray.width() - cropW) / 2
+                                            val top = activeArray.top + (activeArray.height() - cropH) / 2
+                                            set(CaptureRequest.SCALER_CROP_REGION, android.graphics.Rect(left, top, left + cropW, top + cropH))
+                                        }
                                     }.build()
                                     session.setRepeatingRequest(request, null, cameraHandler)
                                     isRunning = true; captureActive.set(true)
@@ -751,6 +905,14 @@ class MainActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    override fun onBackPressed() {
+        if (newPreviewScreen != null && newPreviewScreen === preview.parent?.parent) {
+            showNewConfigurationScreen()
+        } else {
+            showHomeScreen()
+        }
+    }
+
     override fun onDestroy() {
         remoteServer?.stopServer(); handler.removeCallbacks(gestureFrameRunnable); stopCapture(); try { gestureRecognizer?.close() } catch (_: Exception) {}; gestureRecognizer = null; try { gestureToneGenerator?.release() } catch (_: Exception) {}; gestureToneGenerator = null; executor.shutdown(); gestureExecutor.shutdown(); super.onDestroy()
     }
